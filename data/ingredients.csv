@@ -1,0 +1,5 @@
+ingredient_name,category,allergen_label,verification_status,ingredient_name_normalized,data_quality_status,synonyms
+Milk,Dairy,needs_verification,pending,milk,complete,"['Dairy milk', 'Milk solids']"
+Casein,Dairy,needs_verification,pending,casein,complete,['Caseinate']
+Turmeric,Spice,needs_verification,pending,turmeric,complete,['Haldi']
+Whey,Dairy,needs_verification,pending,whey,complete,['Whey protein']
