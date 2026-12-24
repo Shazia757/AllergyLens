@@ -60,7 +60,7 @@ AllergyLens/
 Clone the repository:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/Shazia757/AllergyLens.git
 cd AllergyLens
 ```
 
