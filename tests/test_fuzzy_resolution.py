@@ -14,6 +14,18 @@ ingredient_kb = {
 
 ingredient_lookup = build_ingredient_lookup(ingredient_kb)
 
+def assert_result_schema(result):
+    required_fields = {
+        "input",
+        "normalized",
+        "canonical_name",
+        "match_type",
+        "status",
+        "candidates"
+    }
+
+    assert set(result.keys()) == required_fields
+
 
 def test_exact_canonical_match():
     result = resolve_ingredient_with_fuzzy(
@@ -23,6 +35,7 @@ def test_exact_canonical_match():
 
     assert result["match_type"] == "exact_canonical"
     assert result["status"] == "matched"
+    assert_result_schema(result)
 
 
 def test_exact_synonym_match():
@@ -33,6 +46,7 @@ def test_exact_synonym_match():
 
     assert result["match_type"] == "exact_synonym"
     assert result["status"] == "matched"
+    assert_result_schema(result)
 
 
 def test_single_fuzzy_candidate():
@@ -45,6 +59,7 @@ def test_single_fuzzy_candidate():
     assert result["match_type"] == "fuzzy_candidate"
     assert result["status"] == "needs_review"
     assert len(result["candidates"]) == 1
+    assert_result_schema(result)
 
 def test_multiple_fuzzy_candidates():
     lookup = {
@@ -61,6 +76,7 @@ def test_multiple_fuzzy_candidates():
 
     assert result["status"] == "ambiguous"
     assert len(result["candidates"]) > 1
+    assert_result_schema(result)
 
 
 def test_unknown_ingredient():
@@ -73,6 +89,7 @@ def test_unknown_ingredient():
     assert result["status"] == "unknown"
     assert result["canonical_name"] == "Unknown"
     assert result["candidates"] == []
+    assert_result_schema(result)
 
 
 def test_original_input_preserved():
@@ -129,3 +146,54 @@ def test_invalid_lookup(lookup):
             "Milk",
             lookup
         )
+
+def test_similar_ingredients_are_not_auto_confirmed():
+    lookup = {
+        "almond": "almond",
+        "almonds": "almonds"
+    }
+
+    result = resolve_ingredient_with_fuzzy(
+        "almondz",
+        lookup,
+        threshold=80
+    )
+
+    assert result["match_type"] == "fuzzy_candidate"
+    assert result["status"] in ("needs_review", "ambiguous")
+    assert result["canonical_name"] is None
+
+def test_fuzzy_candidates_have_valid_scores():
+    result = resolve_ingredient_with_fuzzy(
+        "Turmerik",
+        ingredient_lookup,
+        threshold=80
+    )
+
+    for candidate in result["candidates"]:
+        assert 80 <= candidate["score"] <= 100
+
+def test_fuzzy_match_does_not_confirm_canonical_name():
+    result = resolve_ingredient_with_fuzzy(
+        "Turmerik",
+        ingredient_lookup,
+        threshold=80
+    )
+
+    assert result["canonical_name"] is None
+    assert result["status"] in ("needs_review", "ambiguous")
+
+def test_repeated_ingredient_resolution():
+    first = resolve_ingredient_with_fuzzy("Milk", ingredient_lookup)
+    second = resolve_ingredient_with_fuzzy("Milk", ingredient_lookup)
+
+    assert first == second
+
+def test_compound_ingredient_is_not_split_automatically():
+    result = resolve_ingredient_with_fuzzy(
+        "milk powder",
+        ingredient_lookup
+    )
+
+    assert result["match_type"] == "exact_synonym"
+    assert result["status"] == "matched"
