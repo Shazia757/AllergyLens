@@ -71,12 +71,10 @@ def prepare_training_data(df):
      return X,y
 
 def filter_df(df):
-   verified= df['verification_status']=='verified' 
-   complete=df['data_quality_status']=='complete'
-   eligible = verified & complete
+   eligible=get_training_eligibility(df)
    if not eligible.any():
         raise ValueError('No verified, complete records available for training.')
-   return df[eligible] 
+   return df.loc[eligible]
 
 def get_training_summary(df):
        total= len(df)
@@ -128,6 +126,17 @@ def validate_category_labels(df):
           raise ValueError("Empty category values exist")
     return True
 
+def get_training_eligibility(df):
+     if 'verification_status' not in df.columns:
+          raise ValueError("Verification status does not exist")
+
+     if 'data_quality_status' not in df.columns:
+          raise ValueError("Data quality status does not exist")
+
+     verified=df['verification_status']=='verified'
+     complete=df['data_quality_status']=='complete'
+     eligible=verified & complete
+     return eligible
 
 if __name__=="__main__":
       df=load_dataset("data/ingredients.csv")

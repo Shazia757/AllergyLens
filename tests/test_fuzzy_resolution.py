@@ -6,10 +6,38 @@ from utils.ingredient_processor import (
 )
 
 ingredient_kb = {
-    "Milk": ["Milk powder"],
-    "Wheat flour": ["Atta"],
-    "Turmeric": [],
-    "Sugar": []
+    "Milk": {
+        "synonyms": [
+            {
+                "name": "Milk powder",
+                "language_code": "en",
+                "synonym_type": "variant",
+                "verification_status": "verified",
+                "source_reference": "source-001"
+            },
+            {
+                "name": "Dried milk",
+                "language_code": "en",
+                "synonym_type": "variant",
+                "verification_status": "pending",
+                "source_reference": None
+            }
+        ]
+    },
+    "Wheat flour": {
+        "synonyms": [
+            {
+                "name": "Atta",
+                "language_code": "en",
+                "synonym_type": "regional_name",
+                "verification_status": "verified",
+                "source_reference": "source-002"
+            }
+        ]
+    },
+    "Turmeric": {
+        "synonyms": []
+    }
 }
 
 ingredient_lookup = build_ingredient_lookup(ingredient_kb)
@@ -24,7 +52,8 @@ def assert_result_schema(result):
         "candidates"
     }
 
-    assert set(result.keys()) == required_fields
+    assert required_fields.issubset(result.keys())
+    assert isinstance(result["candidates"], list)
 
 
 def test_exact_canonical_match():

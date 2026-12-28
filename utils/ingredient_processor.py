@@ -32,7 +32,6 @@ def clean_ingredients(ingredients):
 
     return cleaned_ingredients,duplicates
 
-
 def resolve_ingredient(ingredient, ingredient_lookup):
     if not isinstance(ingredient_lookup, dict):
         raise TypeError("Ingredient lookup must be a dictionary")
@@ -150,7 +149,6 @@ def find_fuzzy_candidates(ingredient, ingredient_lookup, threshold=80):
         reverse=True
     )
    
-
 def resolve_ingredient_with_fuzzy(ingredient, ingredient_lookup, threshold=80):
    if not isinstance(ingredient_lookup, dict):
     raise TypeError("Ingredient lookup must be a dictionary")
@@ -182,8 +180,6 @@ def resolve_ingredient_with_fuzzy(ingredient, ingredient_lookup, threshold=80):
         "status": status,
         "candidates": candidates
     }
-
-
 
 def build_ingredient_lookup(ingredient_kb):
     if not isinstance(ingredient_kb, dict):
@@ -279,6 +275,41 @@ def build_ingredient_lookup(ingredient_kb):
             normalized[normalized_synonym] = synonym_record
 
     return normalized
+
+def find_synonym_collisions(ingredient_kb):
+    if not isinstance(ingredient_kb,dict):
+       raise TypeError("Ingredient kb must be a dictionary")
+    normalized_synonyms={}
+    for canonical,record in ingredient_kb.items():
+       if not isinstance(canonical, str):
+        raise TypeError("Canonical ingredient must be a string")
+
+       if not canonical.strip():
+        raise ValueError("Canonical ingredient cannot be empty")
+       if not isinstance(record,dict):
+          raise TypeError("Record must be dictionary")
+
+       synonyms=record.get("synonyms",[])
+       if not isinstance(synonyms,list):
+          raise TypeError("Synonyms must be list")
+       for synonym in synonyms:
+          if not isinstance(synonym,dict):
+                    raise TypeError("Each synonym must be dictionary")
+          synonym_name=synonym.get("name")
+          if not isinstance(synonym_name,str):
+              raise TypeError("Synonym name must be string")
+          if not synonym_name.strip():
+              raise ValueError("Synonym must be non-empty")
+          normalized_name= normalize_ingredient(synonym_name)
+          if normalized_name not in normalized_synonyms:
+             normalized_synonyms[normalized_name]=set()
+
+          normalized_synonyms[normalized_name].add(canonical)
+    collisions = {}
+    for normalized_name, canonical_names in normalized_synonyms.items():
+        if len(canonical_names)>1:
+            collisions[normalized_name]=sorted(canonical_names)
+    return collisions
 
 def split_ingredient_list(text):
   if not isinstance(text,str):

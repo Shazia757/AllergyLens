@@ -5,7 +5,8 @@ from utils.ingredient_processor import (normalize_ingredient,
                                         build_ingredient_lookup,
                                         split_ingredient_list,
                                         tokenize_ingredient,
-                                        resolve_ingredient_with_fuzzy
+                                        resolve_ingredient_with_fuzzy,
+                                        find_synonym_collisions
                                         )
 from learning.nlp_stemming_demo import stem_words
 
@@ -818,3 +819,182 @@ def test_exact_match_returns_provenance(ingredient_kb):
     assert result["source_reference"] == "SOURCE-001"
     assert result["verification_status"] == "verified"
     assert result["language_code"] == "en"
+
+def test_build_ingredient_lookup_detects_cross_canonical_collision():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [
+                {
+                    "name": "Milk solids",
+                    "language_code": "en",
+                    "synonym_type": "common_name",
+                    "verification_status": "pending",
+                    "source_reference": None
+                }
+            ]
+        },
+        "Whey": {
+            "synonyms": [
+                {
+                    "name": "Milk solids",
+                    "language_code": "en",
+                    "synonym_type": "common_name",
+                    "verification_status": "pending",
+                    "source_reference": None
+                }
+            ]
+        }
+    }
+
+    with pytest.raises(ValueError):
+        build_ingredient_lookup(ingredient_kb)
+
+
+def test_build_ingredient_lookup_allows_same_canonical_duplicate():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [
+                {
+                    "name": "Dairy milk",
+                    "language_code": "en",
+                    "synonym_type": "common_name",
+                    "verification_status": "pending",
+                    "source_reference": None
+                },
+                {
+                    "name": "Dairy milk",
+                    "language_code": "en",
+                    "synonym_type": "common_name",
+                    "verification_status": "pending",
+                    "source_reference": None
+                }
+            ]
+        }
+    }
+
+    result = build_ingredient_lookup(ingredient_kb)
+
+    assert result["dairy milk"]["canonical_name"] == "Milk"
+
+def test_find_synonym_collisions_no_collisions():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [{"name": "Dried milk"}]
+        },
+        "Whey": {
+            "synonyms": [{"name": "Whey protein"}]
+        }
+    }
+
+    result = find_synonym_collisions(ingredient_kb)
+
+    assert result == {}
+
+def test_find_synonym_collisions_one_collision():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [{"name": "Milk solids"}]
+        },
+        "Whey": {
+            "synonyms": [{"name": "Milk solids"}]
+        }
+    }
+
+    result = find_synonym_collisions(ingredient_kb)
+
+    assert result == {
+        "milk solids": ["Milk", "Whey"]
+    }
+
+def test_find_synonym_collisions_multiple():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [
+                {"name": "Milk solids"},
+                {"name": "Dairy powder"}
+            ]
+        },
+        "Whey": {
+            "synonyms": [
+                {"name": "Milk solids"},
+                {"name": "Dairy powder"}
+            ]
+        },
+        "Casein": {
+            "synonyms": [
+                {"name": "Milk solids"}
+            ]
+        }
+    }
+
+    result = find_synonym_collisions(ingredient_kb)
+
+    assert result == {
+        "milk solids": ["Casein", "Milk", "Whey"],
+        "dairy powder": ["Milk", "Whey"]
+    }
+
+def test_find_synonym_collisions_case_insensitive():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [{"name": "MILK SOLIDS"}]
+        },
+        "Whey": {
+            "synonyms": [{"name": "milk solids"}]
+        }
+    }
+
+    result = find_synonym_collisions(ingredient_kb)
+
+    assert result == {
+        "milk solids": ["Milk", "Whey"]
+    }
+
+def test_find_synonym_collisions_empty_kb():
+    assert find_synonym_collisions({}) == {}
+
+@pytest.mark.parametrize("ingredient_kb", [
+    None,
+    [],
+    "Milk"
+])
+def test_find_synonym_collisions_invalid_input(ingredient_kb):
+    with pytest.raises(TypeError):
+        find_synonym_collisions(ingredient_kb)
+
+def test_find_synonym_collisions_invalid_record():
+    ingredient_kb = {
+        "Milk": []
+    }
+
+    with pytest.raises(TypeError):
+        find_synonym_collisions(ingredient_kb)
+
+def test_find_synonym_collisions_empty_synonym_name():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [{"name": "   "}]
+        }
+    }
+
+    with pytest.raises(ValueError):
+        find_synonym_collisions(ingredient_kb)
+
+def test_find_synonym_collisions_does_not_modify_input():
+    ingredient_kb = {
+        "Milk": {
+            "synonyms": [{"name": "Milk solids"}]
+        },
+        "Whey": {
+            "synonyms": [{"name": "Milk solids"}]
+        }
+    }
+
+    original = {
+        "Milk": {"synonyms": [{"name": "Milk solids"}]},
+        "Whey": {"synonyms": [{"name": "Milk solids"}]}
+    }
+
+    find_synonym_collisions(ingredient_kb)
+
+    assert ingredient_kb == original

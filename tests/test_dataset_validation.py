@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 import numpy as np
 from learning.dataset_validation import (validate_category_labels,parse_synonyms,
-validate_status_labels,prepare_training_data)
+validate_status_labels,prepare_training_data,get_training_eligibility,filter_df)
 
 def test_valid_categories():
     df=pd.DataFrame({
@@ -58,7 +58,6 @@ def test_parse_synonyms_with_missing_value():
 def test_parse_valid_synonyms():
     result = parse_synonyms("['Haldi', 'Indian saffron']")
     assert result == ['Haldi', 'Indian saffron']
-
 
 def test_parse_malformed_synonyms():
     result = parse_synonyms("['Haldi', ")
@@ -123,3 +122,92 @@ def test_valid_df():
     assert X.tolist()==["bread"]
     assert y.tolist()==["wheat"]
 
+def test_get_training_eligibility():
+    df = pd.DataFrame({
+        "verification_status": [
+            "verified", "pending", "verified", "pending"
+        ],
+        "data_quality_status": [
+            "complete", "complete", "incomplete", "incomplete"
+        ]
+    })
+    result = get_training_eligibility(df)
+
+    expected = pd.Series(
+        [True, False, False, False],
+        index=df.index
+    )
+
+    pd.testing.assert_series_equal(result, expected)
+
+def test_get_training_eligibility_empty_dataframe():
+    df = pd.DataFrame(columns=[
+        "verification_status",
+        "data_quality_status"
+    ])
+
+    result = get_training_eligibility(df)
+
+    assert isinstance(result, pd.Series)
+    assert len(result) == 0
+
+def test_get_training_eligibility_missing_column():
+    df = pd.DataFrame({
+        "verification_status": ["verified"]
+    })
+
+    with pytest.raises(ValueError):
+        get_training_eligibility(df)
+
+def test_filter_df_returns_only_eligible_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey", "Turmeric", "Casein"],
+        "verification_status": [
+            "verified", "pending", "verified", "pending"
+        ],
+        "data_quality_status": [
+            "complete", "complete", "incomplete", "incomplete"
+        ]
+    })
+
+    result = filter_df(df)
+
+    assert result["ingredient_name"].tolist() == ["Milk"]
+
+def test_filter_df_no_eligible_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "verification_status": ["pending", "verified"],
+        "data_quality_status": ["complete", "incomplete"]
+    })
+
+    with pytest.raises(ValueError):
+        filter_df(df)
+
+def test_filter_df_missing_status_column():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk"],
+        "verification_status": ["verified"]
+    })
+
+    with pytest.raises(ValueError):
+        filter_df(df)
+
+def test_filter_df_preserves_original_index():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey", "Turmeric"],
+        "verification_status": ["pending", "verified", "verified"],
+        "data_quality_status": ["complete", "complete", "incomplete"]
+    }, index=[10, 20, 30])
+
+    result = filter_df(df)
+
+    assert result.index.tolist() == [20]
+
+def test_get_training_eligibility_missing_verification_column():
+    df = pd.DataFrame({
+        "data_quality_status": ["complete"]
+    })
+
+    with pytest.raises(ValueError):
+        get_training_eligibility(df)
