@@ -1,5 +1,6 @@
 import pandas as pd
 import ast
+from utils.ingredient_processor import normalize_ingredient
 
 required_columns = [
     "ingredient_name",
@@ -47,12 +48,23 @@ def inspect_dataset(df):
 
         
 def parse_synonyms(value):
+        if value is None or pd.isna(value):
+         return []
+
+        if isinstance(value, str) and not value.strip():
+         return []
         try:
             result= ast.literal_eval(value)
         except (ValueError, SyntaxError):
-            result = []
+            raise ValueError("Invalid synonym list format")
         if not isinstance(result, list):
-            return []
+            raise ValueError("Synonyms must be provided as a list")
+        for synonym in result:
+         if not isinstance(synonym, str):
+            raise ValueError("Each synonym must be a string")
+
+         if not synonym.strip():
+            raise ValueError("Synonym cannot be empty")
         return result
 
 def prepare_training_data(df):
@@ -61,11 +73,8 @@ def prepare_training_data(df):
      
      validate_category_labels(df)
      validate_status_labels(df)
+     validate_normalized_names(df)
      filtered_df= filter_df(df)
-     missing= filtered_df['ingredient_name'].isnull().any()
-     empty=filtered_df['ingredient_name'].str.strip().eq("").any()
-     if missing or empty:
-        raise ValueError("Invalid or missing ingredient names")
      X=filtered_df["ingredient_name"]
      y=filtered_df["category"]
      return X,y
@@ -137,6 +146,35 @@ def get_training_eligibility(df):
      complete=df['data_quality_status']=='complete'
      eligible=verified & complete
      return eligible
+
+def validate_ingredient_names(df):
+    if "ingredient_name" not in df.columns:
+        raise ValueError("Ingredient column does not exist")
+    missing= df['ingredient_name'].isnull().any()
+    if missing:
+        raise ValueError("Missing ingredient names exist")
+    invalid_types=df['ingredient_name'].apply(lambda value: not isinstance(value,str)).any()
+    if invalid_types:
+            raise ValueError("Non-string ingredient names exist")
+    whitespace= df['ingredient_name'].str.strip().eq("").any()
+    if whitespace:
+        raise ValueError("Empty ingredient names exist")
+    return True
+
+def validate_normalized_names(df):
+   required = ["ingredient_name", "ingredient_name_normalized"]
+   for column in required:
+    if column not in df.columns:
+      raise ValueError(f"Missing required column: {column}")
+   for index,row in df.iterrows():
+      expected=normalize_ingredient(row["ingredient_name"])
+      actual=row["ingredient_name_normalized"]
+
+      if not isinstance(actual,str):
+         raise ValueError(f"Invalid normalized name at row {index}")
+      if expected!=actual:
+        raise ValueError(f"Normalized name mismatch at row {index}")
+   return True
 
 if __name__=="__main__":
       df=load_dataset("data/ingredients.csv")
