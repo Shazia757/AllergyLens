@@ -24,20 +24,16 @@ for epoch in range(100):
 
     optimizer.zero_grad()
 
-    # Forward propagation
     z1 = torch.matmul(W1, inputs) + b1
     a1 = torch.relu(z1)
 
     z2 = torch.matmul(W2, a1) + b2
     a2 = torch.sigmoid(z2)
 
-    # Calculate loss
     loss = torch.nn.functional.binary_cross_entropy(a2, y_true)
 
-    # Backpropagation
     loss.backward()
 
-    # Update parameters
     optimizer.step()
 
     if (epoch + 1) % 10 == 0:

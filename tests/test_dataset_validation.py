@@ -3,7 +3,9 @@ import pytest
 import numpy as np
 from learning.dataset_validation import (validate_category_labels,parse_synonyms,
 validate_status_labels,prepare_training_data,get_training_eligibility,filter_df,
-validate_ingredient_names,validate_normalized_names)
+validate_ingredient_names,validate_normalized_names,inspect_duplicate_conflicts,
+build_ingredient_kb_from_dataframe,generate_dataset_quality_report,
+enforce_training_data_quality)
 
 def test_valid_categories():
     df=pd.DataFrame({
@@ -60,7 +62,10 @@ def test_parse_valid_synonyms():
     result = parse_synonyms("['Haldi', 'Indian saffron']")
     assert result == ['Haldi', 'Indian saffron']
 
-@pytest.mark.parametrize("value", ["[]", None, pd.NA, ""])
+@pytest.mark.parametrize(
+    "value",
+    ["[]", None, pd.NA, np.nan, ""]
+)
 def test_parse_synonyms_returns_empty_list_for_empty_or_missing_values(value):
     assert parse_synonyms(value) == []
 
@@ -71,10 +76,6 @@ def test_parse_malformed_synonyms():
 def test_parse_synonyms_non_list_value():
     with pytest.raises(ValueError):
         parse_synonyms('"Milk solids"')
-
-@pytest.mark.parametrize("value",["[]",None,pd.NA])
-def test_parse_synonyms_returns_empty_list_for_empty_or_missing_values(value):
-    assert parse_synonyms(value)==[]
 
 def test_parse_dictionary_value():
     with pytest.raises(ValueError):
@@ -138,6 +139,29 @@ def test_invalid_dfs(ingredient_name,category,verification_status,data_quality_s
     with pytest.raises(ValueError):
             prepare_training_data(df)
 
+from utils.ingredient_processor import build_ingredient_lookup, resolve_ingredient_with_fuzzy
+
+
+def test_dataframe_adapter_integrates_with_ingredient_lookup():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Turmeric"],
+        "category": ["Dairy", "Spice"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "turmeric"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["['Dairy milk']", "['Haldi']"]
+    })
+
+    kb = build_ingredient_kb_from_dataframe(df)
+    lookup = build_ingredient_lookup(kb)
+
+    result = resolve_ingredient_with_fuzzy("Dairy milk", lookup)
+
+    assert result["canonical_name"] == "Milk"
+    assert result["match_type"] == "exact_synonym"
+    assert result["status"] == "needs_review"
+    assert result["verification_status"] == "pending"
         
 def test_valid_df():
     df = pd.DataFrame({
@@ -338,3 +362,296 @@ def test_validate_normalized_names_empty_name():
 
     with pytest.raises(ValueError, match="Ingredient cannot be empty"):
         validate_normalized_names(df)
+
+def test_quality_report_valid_dataset():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Turmeric"],
+        "category": ["Dairy", "Spice"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "turmeric"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["['Dairy milk']", "['Haldi']"]
+    })
+
+    report = generate_dataset_quality_report(df)
+
+    assert report["training_summary"]["total_records"] == 2
+    assert report["training_summary"]["eligible_records"] == 0
+    assert report["eligible_category_counts"] == {}
+    assert report["eligible_category_percentages"] == {}
+    assert report["duplicate_records"].empty
+    assert report["conflicting_categories"] == {}
+    assert report["synonym_collisions"] == {}
+
+def test_inspect_duplicate_conflicts_no_duplicates():
+    df = pd.DataFrame({
+        "ingredient_name_normalized": ["milk", "turmeric"],
+        "category": ["Dairy", "Spice"]
+    })
+
+    result = inspect_duplicate_conflicts(df)
+
+    assert result["duplicate_records"].empty
+    assert result["conflicting_categories"] == {}
+
+
+def test_inspect_duplicate_conflicts_same_category():
+    df = pd.DataFrame({
+        "ingredient_name_normalized": ["milk", "milk"],
+        "category": ["Dairy", "Dairy"]
+    })
+
+    result = inspect_duplicate_conflicts(df)
+
+    assert len(result["duplicate_records"]) == 2
+    assert result["conflicting_categories"] == {}
+
+def test_build_ingredient_kb_from_dataframe():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Turmeric"],
+        "category": ["Dairy", "Spice"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "turmeric"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": [
+            "['Dairy milk', 'Milk solids']",
+            "['Haldi']"
+        ]
+    })
+
+    result = build_ingredient_kb_from_dataframe(df)
+
+    assert "Milk" in result
+    assert result["Milk"]["category"] == "Dairy"
+    assert len(result["Milk"]["synonyms"]) == 2
+    assert result["Milk"]["synonyms"][0]["name"] == "Dairy milk"
+    assert result["Milk"]["synonyms"][0]["verification_status"] == "pending"
+    assert result["Milk"]["synonyms"][0]["source_reference"] is None
+
+
+def test_build_ingredient_kb_preserves_empty_synonyms():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk"],
+        "category": ["Dairy"],
+        "allergen_label": ["needs_verification"],
+        "verification_status": ["pending"],
+        "ingredient_name_normalized": ["milk"],
+        "data_quality_status": ["complete"],
+        "synonyms": ["[]"]
+    })
+
+    result = build_ingredient_kb_from_dataframe(df)
+
+    assert result["Milk"]["synonyms"] == []
+
+def test_inspect_duplicate_conflicts_different_categories():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Milk"],
+        "ingredient_name_normalized": ["milk", "milk"],
+        "category": ["Dairy", "Other"]
+    })
+
+    result = inspect_duplicate_conflicts(df)
+
+    assert len(result["duplicate_records"]) == 2
+    assert "milk" in result["conflicting_categories"]
+    assert len(result["conflicting_categories"]["milk"]) == 2
+
+
+def test_inspect_duplicate_conflicts_missing_column():
+    df = pd.DataFrame({
+        "ingredient_name_normalized": ["milk"]
+    })
+
+    with pytest.raises(ValueError):
+        inspect_duplicate_conflicts(df)
+
+def test_quality_report_detects_duplicate_ingredients():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "MILK"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "milk"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    report = generate_dataset_quality_report(df)
+
+    assert not report["duplicate_records"].empty
+
+def test_quality_report_detects_conflicting_categories():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Milk"],
+        "category": ["Dairy", "Beverage"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "milk"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    report = generate_dataset_quality_report(df)
+
+    assert report["conflicting_categories"] != {}
+
+def test_quality_report_detects_synonym_collisions():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "whey"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["['Common dairy']", "['Common dairy']"]
+    })
+
+    report = generate_dataset_quality_report(df)
+
+    assert "common dairy" in report["synonym_collisions"]
+    assert report["synonym_collisions"]["common dairy"] == ["Milk", "Whey"]
+
+def test_quality_report_zero_eligible_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "whey"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    report = generate_dataset_quality_report(df)
+
+    assert report["training_summary"]["eligible_records"] == 0
+    assert report["eligible_category_counts"] == {}
+    assert report["eligible_category_percentages"] == {}
+
+def test_quality_report_empty_dataset():
+    df = pd.DataFrame(columns=[
+        "ingredient_name",
+        "category",
+        "allergen_label",
+        "verification_status",
+        "ingredient_name_normalized",
+        "data_quality_status",
+        "synonyms"
+    ])
+
+    report = generate_dataset_quality_report(df)
+
+    assert report["training_summary"]["total_records"] == 0
+    assert report["training_summary"]["eligible_records"] == 0
+    assert report["eligible_category_counts"] == {}
+    assert report["eligible_category_percentages"] == {}
+    assert report["synonym_collisions"] == {}
+
+def test_quality_report_missing_required_column():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk"],
+        "category": ["Dairy"]
+    })
+
+    with pytest.raises(ValueError):
+        generate_dataset_quality_report(df)
+
+def test_quality_report_invalid_synonym_data():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk"],
+        "category": ["Dairy"],
+        "allergen_label": ["needs_verification"],
+        "verification_status": ["pending"],
+        "ingredient_name_normalized": ["milk"],
+        "data_quality_status": ["complete"],
+        "synonyms": ["not-a-valid-list"]
+    })
+
+    with pytest.raises(ValueError):
+        generate_dataset_quality_report(df)
+
+def test_training_gate_blocks_all_pending_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["pending", "pending"],
+        "ingredient_name_normalized": ["milk", "whey"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    with pytest.raises(ValueError, match="no eligible verified records"):
+        enforce_training_data_quality(df)
+
+def test_training_gate_blocks_all_incomplete_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification", "needs_verification"],
+        "verification_status": ["verified", "verified"],
+        "ingredient_name_normalized": ["milk", "whey"],
+        "data_quality_status": ["incomplete", "incomplete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    with pytest.raises(ValueError, match="no eligible verified records"):
+        enforce_training_data_quality(df)
+
+def test_training_gate_returns_only_eligible_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey", "Turmeric"],
+        "category": ["Dairy", "Dairy", "Spice"],
+        "allergen_label": ["needs_verification"] * 3,
+        "verification_status": ["verified", "pending", "verified"],
+        "ingredient_name_normalized": ["milk", "whey", "turmeric"],
+        "data_quality_status": ["complete", "complete", "incomplete"],
+        "synonyms": ["[]", "[]", "[]"]
+    })
+
+    result = enforce_training_data_quality(df)
+
+    assert len(result) == 1
+    assert result["ingredient_name"].tolist() == ["Milk"]
+    assert result["verification_status"].tolist() == ["verified"]
+    assert result["data_quality_status"].tolist() == ["complete"]
+
+def test_training_gate_returns_all_eligible_records():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Turmeric"],
+        "category": ["Dairy", "Spice"],
+        "allergen_label": ["needs_verification"] * 2,
+        "verification_status": ["verified", "verified"],
+        "ingredient_name_normalized": ["milk", "turmeric"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    result = enforce_training_data_quality(df)
+
+    assert len(result) == 2
+    assert result["ingredient_name"].tolist() == ["Milk", "Turmeric"]
+
+def test_training_gate_does_not_modify_original_dataframe():
+    df = pd.DataFrame({
+        "ingredient_name": ["Milk", "Whey"],
+        "category": ["Dairy", "Dairy"],
+        "allergen_label": ["needs_verification"] * 2,
+        "verification_status": ["verified", "pending"],
+        "ingredient_name_normalized": ["milk", "whey"],
+        "data_quality_status": ["complete", "complete"],
+        "synonyms": ["[]", "[]"]
+    })
+
+    original_df = df.copy(deep=True)
+
+    enforce_training_data_quality(df)
+
+    pd.testing.assert_frame_equal(df, original_df)
+
+def test_training_gate_rejects_invalid_dataframe():
+    with pytest.raises(TypeError):
+        enforce_training_data_quality(["Milk", "Whey"])

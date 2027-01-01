@@ -15,8 +15,3 @@ def extract_ingredients(text, ingredient_lookup):
      result=(resolve_ingredient_with_fuzzy(ingredient,ingredient_lookup))
      results.append(result)
     return results
-
-
- 
-
-    

@@ -6,7 +6,8 @@ from utils.ingredient_processor import (normalize_ingredient,
                                         split_ingredient_list,
                                         tokenize_ingredient,
                                         resolve_ingredient_with_fuzzy,
-                                        find_synonym_collisions
+                                        find_synonym_collisions,
+                                        parse_compound_ingredient
                                         )
 from learning.nlp_stemming_demo import stem_words
 
@@ -46,11 +47,12 @@ def create_ingredient_lookup():
     return build_ingredient_lookup(ingredient_kb)
 
 @pytest.mark.parametrize("ingredient,expected",[
-     ("  MILK  ", "milk"),
-    ("Milk   Powder", "milk powder"),
-    (" WHEY PROTEIN ", "whey protein"),
-    ("Milk (2%)", "milk (2%)"),
-    ("E-Number 322", "e-number 322"),
+    ("Malted\nWheatflakes", "malted wheatflakes"),
+        ("White   Wine\nVinegar", "white wine vinegar"),
+        ("Wheat Bran\n(contains Gluten)",
+         "wheat bran (contains gluten)"),
+        ("Palm\t\tOil", "palm oil"),
+        ("Cracked Black.\nPepper", "cracked black. pepper"),
 ])
 def test_normalize_ingredient(ingredient,expected):
     assert normalize_ingredient(ingredient)==expected
@@ -336,6 +338,31 @@ def test_empty_ingredient_list(text):
     with pytest.raises(ValueError):
         split_ingredient_list(text)
 
+def test_split_ingredient_list_normalizes_newlines():
+    text = "Wheatflour\ncontains Gluten - Water"
+
+    assert split_ingredient_list(text) == [
+        "Wheatflour contains Gluten",
+        "Water"
+    ]
+
+
+def test_split_ingredient_list_preserves_nested_components():
+    text = "Wheatflour (with Wheatflour, Calcium Carbonate) - Water"
+
+    assert split_ingredient_list(text) == [
+        "Wheatflour (with Wheatflour, Calcium Carbonate)",
+        "Water"
+    ]
+
+
+def test_split_ingredient_list_preserves_hyphen_inside_parentheses():
+    text = "Yeast (Yeast - Vitamin D Yeast) - Water"
+
+    assert split_ingredient_list(text) == [
+        "Yeast (Yeast - Vitamin D Yeast)",
+        "Water"
+    ]
 
 @pytest.mark.parametrize("text", [None, 123, []])
 def test_invalid_ingredient_list(text):
@@ -688,7 +715,6 @@ def test_synonym_record_must_be_dictionary():
     with pytest.raises(TypeError):
         build_ingredient_lookup(kb)
 
-
 def test_synonym_name_cannot_be_empty():
     kb = {
         "Milk": {
@@ -998,3 +1024,118 @@ def test_find_synonym_collisions_does_not_modify_input():
     find_synonym_collisions(ingredient_kb)
 
     assert ingredient_kb == original
+
+def test_find_synonym_collisions_rejects_non_list_synonyms():
+    kb = {
+        "Milk": {
+            "synonyms": "Milk solids"
+        }
+    }
+
+    with pytest.raises(TypeError):
+        find_synonym_collisions(kb)
+
+
+def test_find_synonym_collisions_rejects_non_dictionary_synonym():
+    kb = {
+        "Milk": {
+            "synonyms": ["Milk solids"]
+        }
+    }
+
+    with pytest.raises(TypeError):
+        find_synonym_collisions(kb)
+
+
+@pytest.mark.parametrize("name", [None, 123, [], {}])
+def test_find_synonym_collisions_rejects_invalid_synonym_name(name):
+    kb = {
+        "Milk": {
+            "synonyms": [{"name": name}]
+        }
+    }
+
+    with pytest.raises(TypeError):
+        find_synonym_collisions(kb)
+
+
+def test_find_synonym_collisions_rejects_invalid_canonical_name():
+    kb = {
+        " ": {
+            "synonyms": []
+        }
+    }
+
+    with pytest.raises(ValueError):
+        find_synonym_collisions(kb)
+
+
+def test_split_hyphen_separated_ingredients():
+    text = "Prawns - Wheatflour - Water - Rapeseed Oil"
+
+    result = split_ingredient_list(text)
+
+    assert result == [
+        "Prawns",
+        "Wheatflour",
+        "Water",
+        "Rapeseed Oil"
+    ]
+
+
+def test_split_commas_and_hyphens():
+    text = "Milk, Sugar - Wheatflour, Water"
+
+    result = split_ingredient_list(text)
+
+    assert result == [
+        "Milk",
+        "Sugar",
+        "Wheatflour",
+        "Water"
+    ]
+
+
+def test_preserve_hyphen_inside_parentheses():
+    text = "Yeast (Yeast - Vitamin D Yeast) - Sugar"
+
+    result = split_ingredient_list(text)
+
+    assert result == [
+        "Yeast (Yeast - Vitamin D Yeast)",
+        "Sugar"
+    ]
+
+
+def test_preserve_hyphenated_ingredient_name():
+    text = "Semi-skimmed Milk - Sugar"
+
+    result = split_ingredient_list(text)
+
+    assert result == [
+        "Semi-skimmed Milk",
+        "Sugar"
+    ]
+
+
+def test_preserve_nested_commas_and_hyphens():
+    text = (
+        "Wheatflour (Calcium Carbonate, Iron, "
+        "Niacin - Thiamin) - Sugar"
+    )
+
+    result = split_ingredient_list(text)
+
+    assert result == [
+        "Wheatflour (Calcium Carbonate, Iron, "
+        "Niacin - Thiamin)",
+        "Sugar"
+    ]
+
+
+def test_split_unicode_dash():
+    text = "Milk – Sugar — Water"
+
+    result = split_ingredient_list(text)
+
+    assert result == ["Milk", "Sugar", "Water"]

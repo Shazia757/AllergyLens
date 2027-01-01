@@ -1,11 +1,56 @@
+
 {
-    "ingredients": [
-        " MILK ",
-        "WHEAT",
-        "milk",
-        " SOY ",
-        "Wheat",
-        "EGG",
-        "soy"
-    ]
+  "ingredients": {
+    "Milk": {
+      "synonyms": [
+        {
+          "name": "Dairy milk",
+          "language_code": null,
+          "synonym_type": null,
+          "source_reference": null,
+          "verification_status": "pending"
+        },
+        {
+          "name": "Milk solids",
+          "language_code": null,
+          "synonym_type": null,
+          "source_reference": null,
+          "verification_status": "pending"
+        }
+      ]
+    },
+    "Casein": {
+      "synonyms": [
+        {
+          "name": "Caseinate",
+          "language_code": null,
+          "synonym_type": null,
+          "source_reference": null,
+          "verification_status": "pending"
+        }
+      ]
+    },
+    "Turmeric": {
+      "synonyms": [
+        {
+          "name": "Haldi",
+          "language_code": null,
+          "synonym_type": null,
+          "source_reference": null,
+          "verification_status": "pending"
+        }
+      ]
+    },
+    "Whey": {
+      "synonyms": [
+        {
+          "name": "Whey protein",
+          "language_code": null,
+          "synonym_type": null,
+          "source_reference": null,
+          "verification_status": "pending"
+        }
+      ]
+    }
+  }
 }

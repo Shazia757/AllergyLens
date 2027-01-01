@@ -1,6 +1,6 @@
 import pandas as pd
 import ast
-from utils.ingredient_processor import normalize_ingredient
+from utils.ingredient_processor import normalize_ingredient,find_synonym_collisions
 
 required_columns = [
     "ingredient_name",
@@ -11,7 +11,6 @@ required_columns = [
     "data_quality_status",
     "synonyms"
 ]
-
 
 def load_dataset(file_path):
         df=pd.read_csv(file_path)
@@ -30,7 +29,6 @@ def validate_status_labels(df):
     if not acceptable_quality_status.all() or not acceptable_ver_status.all():
         raise ValueError("Invalid or missing value exists")
     return True
-
 
 def inspect_dataset(df):
         total= len(df)
@@ -68,9 +66,8 @@ def parse_synonyms(value):
         return result
 
 def prepare_training_data(df):
-     if "ingredient_name" not in df.columns:
-      raise ValueError("Ingredient names does not exit")
-     
+     validate_columns(df)
+     validate_ingredient_names(df)
      validate_category_labels(df)
      validate_status_labels(df)
      validate_normalized_names(df)
@@ -176,14 +173,125 @@ def validate_normalized_names(df):
         raise ValueError(f"Normalized name mismatch at row {index}")
    return True
 
-if __name__=="__main__":
-      df=load_dataset("data/ingredients.csv")
-      validate_columns(df)
-      report=inspect_dataset(df)
-      print(report)
-      X,y=prepare_training_data(df)
-      print("\nTraining features:")
-      print(X)
+def inspect_duplicate_conflicts(df):
+    required = [
+        "ingredient_name_normalized",
+        "category"
+    ]
 
-      print("\nTraining labels:")
-      print(y)
+    for column in required:
+        if column not in df.columns:
+            raise ValueError(f"Missing required column: {column}")
+
+    duplicate_mask = df["ingredient_name_normalized"].duplicated(
+        keep=False
+    )
+
+    duplicates = df.loc[duplicate_mask].copy()
+
+    conflicts = {}
+
+    for name, group in duplicates.groupby(
+        "ingredient_name_normalized"
+    ):
+        categories = group["category"].dropna().unique()
+
+        if len(categories) > 1:
+            conflicts[name] = group[
+                ["ingredient_name", "category"]
+            ].to_dict(orient="records")
+
+    return {
+        "duplicate_records": duplicates,
+        "conflicting_categories": conflicts
+    }
+
+def build_ingredient_kb_from_dataframe(df):
+    validate_columns(df)
+    validate_ingredient_names(df)
+    validate_category_labels(df)
+    validate_status_labels(df)
+    validate_normalized_names(df)
+
+    ingredient_kb = {}
+
+    for _, row in df.iterrows():
+        canonical_name = row["ingredient_name"]
+
+        synonyms = parse_synonyms(row["synonyms"])
+
+        synonym_records = []
+
+        for synonym in synonyms:
+            synonym_records.append({
+                "name": synonym,
+                "language_code": None,
+                "synonym_type": None,
+                "source_reference": None,
+                "verification_status": "pending"
+            })
+
+        ingredient_kb[canonical_name] = {
+            "category": row["category"],
+            "allergen_label": row["allergen_label"],
+            "verification_status": row["verification_status"],
+            "data_quality_status": row["data_quality_status"],
+            "synonyms": synonym_records
+        }
+
+    return ingredient_kb
+
+def generate_dataset_quality_report(df):
+    validate_columns(df)
+    validate_ingredient_names(df)
+    validate_category_labels(df)
+    validate_status_labels(df)
+    validate_normalized_names(df)
+
+    training_summary = get_training_summary(df)
+
+    eligible_df = df.loc[get_training_eligibility(df)]
+
+    category_counts, category_percentages = get_class_distribution(
+        eligible_df
+    )
+
+    duplicate_report = inspect_duplicate_conflicts(df)
+
+    ingredient_kb = build_ingredient_kb_from_dataframe(df)
+
+    synonym_collisions = find_synonym_collisions(ingredient_kb)
+
+    return {
+        "training_summary": training_summary,
+        "eligible_category_counts": category_counts,
+        "eligible_category_percentages": category_percentages,
+        "duplicate_records": duplicate_report["duplicate_records"],
+        "conflicting_categories": duplicate_report["conflicting_categories"],
+        "synonym_collisions": synonym_collisions
+    }
+
+def enforce_training_data_quality(df):
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("Input must be a pandas DataFrame")
+    eligible_mask = get_training_eligibility(df)
+
+    eligible_df = df.loc[eligible_mask].copy()
+
+    if eligible_df.empty:
+        raise ValueError(
+            "Training blocked: no eligible verified records available"
+        )
+
+    return eligible_df
+
+if __name__=="__main__":
+      df = load_dataset("data/ingredients.csv")
+      report = generate_dataset_quality_report(df)
+
+      for key, value in report.items():
+       print(f"\n--- {key} ---")
+       if hasattr(value, "to_string"):
+        print(value.to_string(index=False))
+       else:
+        print(value)

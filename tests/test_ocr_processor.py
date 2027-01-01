@@ -177,7 +177,10 @@ def test_extract_text_with_confidence(mock_ocr):
         "left": [10, 100, 0],
         "top": [20, 30, 0],
         "width": [80, 40, 0],
-        "height": [15, 20, 0]
+        "height": [15, 20, 0],
+        "block_num": [1, 1, 1],
+"par_num": [1, 1, 1],
+"line_num": [1, 1, 2],
     }
 
     image = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -214,7 +217,10 @@ def test_empty_ocr_output(mock_ocr):
         "left": [0, 0, 0],
         "top": [0, 0, 0],
         "width": [0, 0, 0],
-        "height": [0, 0, 0]
+        "height": [0, 0, 0],
+        "block_num": [1, 1, 1],
+"par_num": [1, 1, 1],
+"line_num": [1, 1, 2],
     }
 
     image = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -233,7 +239,10 @@ def test_negative_confidence_is_ignored(mock_ocr):
         "left": [10, 0],
         "top": [20, 0],
         "width": [40, 0],
-        "height": [15, 0]
+        "height": [15, 0],
+        "block_num": [1, 1, 1],
+"par_num": [1, 1, 1],
+"line_num": [1, 1, 2],
     }
 
     image = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -250,7 +259,10 @@ def mock_ocr_data():
         "left": [10, 20, 30, 40],
         "top": [10, 20, 30, 40],
         "width": [50, 60, 70, 80],
-        "height": [15, 15, 15, 15]
+        "height": [15, 15, 15, 15],
+        "block_num": [1, 1, 1],
+"par_num": [1, 1, 1],
+"line_num": [1, 1, 2],
     }
 
 @patch("utils.ocr_processor.pytesseract.image_to_data")

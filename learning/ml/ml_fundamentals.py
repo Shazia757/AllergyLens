@@ -163,21 +163,17 @@ bow_model = Pipeline([
     ("classifier", LogisticRegression(max_iter=1000))
 ])
 
-# TF-IDF model
 tfidf_model = Pipeline([
     ("vectorizer", TfidfVectorizer()),
     ("classifier", LogisticRegression(max_iter=1000))
 ])
 
-# Train both models on the same training data
 bow_model.fit(X_train, y_train)
 tfidf_model.fit(X_train, y_train)
 
-# Predictions
 bow_predictions = bow_model.predict(X_test)
 tfidf_predictions = tfidf_model.predict(X_test)
 
-# Evaluation
 print("BoW Accuracy:", accuracy_score(y_test, bow_predictions))
 print(classification_report(y_test, bow_predictions))
 
@@ -195,10 +191,8 @@ def predict_ingredient(ingredient,model):
         }
     prediction = model.predict([ingredient])[0]
 
-    # Get probabilities
     probabilities = model.predict_proba([ingredient])[0]
 
-    # Match probabilities with category names
     probability_dict = dict(zip(model.classes_, probabilities))
 
     return {

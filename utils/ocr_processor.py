@@ -81,10 +81,78 @@ def extract_text_with_confidence(image,language="eng",confidence_threshold=60):
             "top": int(extracted_data["top"][i]),
             "width": int(extracted_data["width"][i]),
             "height": int(extracted_data["height"][i]),
+            "block_num": int(extracted_data["block_num"][i]),
+"par_num": int(extracted_data["par_num"][i]),
+"line_num": int(extracted_data["line_num"][i]),
         }
       words.append(word_info)
    extracted_text=" ".join(item["text"] for item in words)
+   reconstructed_text = reconstruct_ocr_lines(words)
    return {
          "text":extracted_text,
+         "reconstructed_text": reconstructed_text,
          "words":words
       }
+
+def reconstruct_ocr_lines(words):
+   if not isinstance(words,list):
+      raise TypeError("Words ust be a list")
+   if not words:
+        return ""
+
+   lines = {}
+
+   required_keys = ("text", "block_num", "par_num", "line_num")
+
+   for index, word in enumerate(words):
+
+        if not isinstance(word, dict):
+            raise TypeError(
+                f"Word at index {index} must be a dictionary"
+            )
+
+        for key in required_keys:
+            if key not in word:
+                raise ValueError(
+                    f"Missing required key '{key}' at index {index}"
+                )
+
+        text = word["text"]
+
+        if not isinstance(text, str):
+            raise TypeError(
+                f"Word text at index {index} must be a string"
+            )
+
+        if not text.strip():
+            raise ValueError(
+                f"Word text at index {index} cannot be empty"
+            )
+
+        block_num = word["block_num"]
+        par_num = word["par_num"]
+        line_num = word["line_num"]
+
+        for key, value in (
+            ("block_num", block_num),
+            ("par_num", par_num),
+            ("line_num", line_num)
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(
+                    f"{key} at index {index} must be an integer"
+                )
+
+        line_key = (block_num, par_num, line_num)
+
+        if line_key not in lines:
+            lines[line_key] = []
+
+        lines[line_key].append(text.strip())
+
+   reconstructed_lines = []
+
+   for line_words in lines.values():
+        reconstructed_lines.append(" ".join(line_words))
+
+   return "\n".join(reconstructed_lines)

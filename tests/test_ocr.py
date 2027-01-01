@@ -44,10 +44,8 @@ print(pytesseract.image_to_string(
     config="--psm 6"
 ))
 
-# Convert original image to grayscale
 gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-# Upscale 2x
 upscaled = cv2.resize(
     gray,
     None,
